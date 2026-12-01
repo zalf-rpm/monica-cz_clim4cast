@@ -3,23 +3,36 @@
 # Run from the repository root (monica-cz_clim4cast), e.g.
 #   Rscript presentation_de/plot_calibration_results.R
 #
-# Input (repository root):
-#   national_cv_WW.csv          cross-validated national means (evaluate-cv_de.py, national folds)
-#   regional_cv_WW.csv          cross-validated regional yields (evaluate-cv_de.py, regional grid)
-#   regional_cv_summary_WW.csv  CV RMSE per region
-#   regional_best_WW.csv        calibrated FieldConditionModifier per region (collect-calibration-results_de.py)
-#   calibration_WW_de.csv, Weights_WW_de.csv
+# Input per crop (repository root, <crop> = WW, SM, ...):
+#   national_cv_<crop>.csv          cross-validated national means (evaluate-cv_de.py, national folds)
+#   regional_cv_<crop>.csv          cross-validated regional yields (evaluate-cv_de.py, regional grid)
+#   regional_cv_summary_<crop>.csv  CV RMSE per region
+#   regional_best_<crop>.csv        calibrated FieldConditionModifier per region (collect-calibration-results_de.py)
+#   calibration_<crop>_de.csv, Weights_<crop>_de.csv
 # Simulated values are the leave-one-year-out cross-validated predictions throughout.
 
 require("sf")
 require("ggplot2")
 require("RColorBrewer")
 
+setwd("C:/Users/palka/GitHub/monica-cz_clim4cast")
+
 
 #### Settings ####
 
-myCrop       <- "WW"
-myCropName   <- "Winter wheat"
+# crop-specific settings; style and colours are the same for all crops
+crops <- list(
+  WW = list(name = "Winter wheat",
+            yieldLimits = c(3, 9),  yieldBreaks = seq(3, 9, 1),
+            diffLimits = c(-2, 2),  diffBreaks = seq(-2, 2, 1),
+            rmseLimits = c(0, 1.5), rmseBreaks = seq(0, 1.5, 0.5),
+            fcmLimits = c(0.74, 1.12), fcmBreaks = seq(0.8, 1.1, 0.1)),
+  SM = list(name = "Silage maize",
+            yieldLimits = c(6, 20), yieldBreaks = seq(6, 20, 2),
+            diffLimits = c(-6, 6),  diffBreaks = seq(-6, 6, 2),
+            rmseLimits = c(0, 5),   rmseBreaks = seq(0, 5, 1),
+            fcmLimits = c(0.74, 1.12), fcmBreaks = seq(0.8, 1.1, 0.1))
+)
 myDryYears   <- c(2003, 2018)
 firstYear    <- 1995
 minObsYears  <- 2        # regions with fewer observed years use the national FieldConditionModifier
@@ -28,42 +41,31 @@ outFolder    <- "presentation_de/figures"
 dir.create(outFolder, recursive = TRUE, showWarnings = FALSE)
 
 
-#### Load data ####
+#### Shapes ####
 
-national <- read.csv(paste0("national_cv_", myCrop, ".csv"))
-regional <- read.csv(paste0("regional_cv_", myCrop, ".csv"))
-cvSummary <- read.csv(paste0("regional_cv_summary_", myCrop, ".csv"))
-best <- read.csv(paste0("regional_best_", myCrop, ".csv"))
-weights <- read.csv(paste0("Weights_", myCrop, "_de.csv"))
-
-# a region-year predicted twice (e.g. old and re-run grid evaluated together): keep the last one
-dup <- duplicated(regional[, c("region_id", "year")], fromLast = TRUE)
-if (any(dup)) {
-  warning(sum(dup), " duplicated region-years in regional_cv_", myCrop, ".csv; the last one is used")
-  regional <- regional[!dup, ]
-}
-
-# yields in t/ha
-national$obs <- national$obs_kg_ha / 1000
-national$sim <- national$sim_kg_ha / 1000
-regional$obs <- regional$obs_kg_ha / 1000
-regional$sim <- regional$sim_kg_ha / 1000
-
-# number of observed years per region in the calibration period
-obsFile <- read.csv(paste0("calibration_", myCrop, "_de.csv"), check.names = FALSE)
-yearCols <- names(obsFile)[suppressWarnings(as.numeric(names(obsFile))) >= firstYear]
-yearCols <- yearCols[!is.na(yearCols)]
-noOfObs <- data.frame(region_id = obsFile$region_id,
-                      no_of_obs = rowSums(obsFile[, yearCols] >= 0))
-
-# district polygons (AGS) linked to the region ids via the weights file
-counties <- st_read("data/de/DE_counties_25832.shp", quiet = TRUE)
-weights$AGS <- sprintf("%05d", as.integer(weights$NUTS_NAME))
-counties <- merge(counties, weights[, c("AGS", "region_id", "NUTS_ID")], by = "AGS", all.x = TRUE)
-
+countyShapes <- st_read("data/de/DE_counties_25832.shp", quiet = TRUE)
 states  <- st_geometry(st_read("R_scripts_plots/NUTS250_N1.shp", quiet = TRUE))
 Germany <- st_geometry(st_read("R_scripts_plots/DE_genau.shp", quiet = TRUE))
 Germany <- st_transform(Germany, crs = st_crs(states))
+
+
+#### Colours ####
+
+# 101 colours of a gradient with colour stops at the given positions (0-1), like
+# scale_fill_gradientn(colours = ..., values = ...) in ggplot2
+gradient_colors <- function(colours, positions, n = 101) {
+  rgbStops <- col2rgb(colours)
+  t <- seq(0, 1, length.out = n)
+  rgb(approx(positions, rgbStops["red", ], t)$y,
+      approx(positions, rgbStops["green", ], t)$y,
+      approx(positions, rgbStops["blue", ], t)$y, maxColorValue = 255)
+}
+
+# yield palette (CSS gradient): light green - yellow - golden yellow - brown
+yieldColours   <- c("#BFD679", "#F7FB7D", "#FCEB2E", "#AC6620")
+yieldPositions <- c(0, 0.25, 0.50, 1)
+yieldPalette   <- gradient_colors(yieldColours, yieldPositions)
+diffPalette  <- brewer.pal(11, "RdBu")
 
 
 #### Helper functions ####
@@ -134,7 +136,7 @@ color_bar <- function(zlim, palette, breaks, title, barWidth = 0.5, barHeight = 
   mtext(title, side = 3, line = 0.4, cex = 1)
 }
 
-map_panel <- function(values, title, zlim, palette) {
+map_panel <- function(counties, values, title, zlim, palette) {
   par(mar = c(0.1, 0.1, 3, 0.1))
   plot(st_geometry(counties), col = value_colors(values, zlim, palette),
        border = "grey70", lwd = 0.2, main = "")
@@ -144,105 +146,147 @@ map_panel <- function(values, title, zlim, palette) {
 }
 
 # panels: list of list(values, title, zlim, palette, breaks, legend)
-# size, resolution and outer margins as in plot_absolute_maps_Claas.R (17 x 8 in, 600 dpi, oma c(2, 2, 6, 2))
-plot_maps <- function(panels, file, mainTitle, width = 17, height = 8) {
-  png(filename = file.path(outFolder, file), width = width, height = height, units = "in", res = 600)
+# height, resolution and outer margins as in plot_absolute_maps_Claas.R (8 in, 600 dpi, oma c(2, 2, 6, 2)).
+# The width follows from the map size: the space beside the maps is gapShare (1/3) of the space they had in
+# the original 17 in wide 3-panel layout, so the panels are closer to each other.
+plot_maps <- function(counties, panels, file, mainTitle, height = 8, gapShare = 1 / 3) {
   n <- length(panels)
+  lineIn <- 0.2                                     # height of a margin line (in)
+  omaIn <- c(2, 2, 6, 2) * lineIn
+  mapHeight <- (height - omaIn[1] - omaIn[3]) * 5 / 6 - 3.1 * lineIn
+  bb <- st_bbox(Germany)
+  mapWidth <- mapHeight * (bb[["xmax"]] - bb[["xmin"]]) / (bb[["ymax"]] - bb[["ymin"]])
+  oldCell <- (17 - omaIn[2] - omaIn[4]) / 3
+  cell <- mapWidth + gapShare * (oldCell - mapWidth)
+  width <- n * cell + omaIn[2] + omaIn[4]
+  png(filename = file.path(outFolder, file), width = width, height = height, units = "in", res = 600)
   layout(rbind(seq_len(n), n + seq_len(n)), heights = c(5, 1))
   par(oma = c(2, 2, 6, 2), xaxs = "i", yaxs = "i")
-  for (p in panels) map_panel(p$values, p$title, p$zlim, p$palette)
-  for (p in panels) color_bar(p$zlim, p$palette, p$breaks, p$legend)
+  for (p in panels) map_panel(counties, p$values, p$title, p$zlim, p$palette)
+  # colour bars keep their absolute width (half of the original panel width)
+  for (p in panels) color_bar(p$zlim, p$palette, p$breaks, p$legend, barWidth = min(0.9, 0.5 * oldCell / cell))
   mtext(mainTitle, side = 3, line = 1, outer = TRUE, cex = 2, font = 2, adj = 0)
   dev.off()
 }
 
-# 101 colours of a gradient with colour stops at the given positions (0-1), like
-# scale_fill_gradientn(colours = ..., values = ...) in ggplot2
-gradient_colors <- function(colours, positions, n = 101) {
-  rgbStops <- col2rgb(colours)
-  t <- seq(0, 1, length.out = n)
-  rgb(approx(positions, rgbStops["red", ], t)$y,
-      approx(positions, rgbStops["green", ], t)$y,
-      approx(positions, rgbStops["blue", ], t)$y, maxColorValue = 255)
+
+#### Figures of one crop ####
+
+make_crop_figures <- function(myCrop, cfg) {
+
+  myCropName <- cfg$name
+
+  #### Load data ####
+
+  national <- read.csv(paste0("national_cv_", myCrop, ".csv"))
+  regional <- read.csv(paste0("regional_cv_", myCrop, ".csv"))
+  cvSummary <- read.csv(paste0("regional_cv_summary_", myCrop, ".csv"))
+  best <- read.csv(paste0("regional_best_", myCrop, ".csv"))
+  weights <- read.csv(paste0("Weights_", myCrop, "_de.csv"))
+
+  # a region-year predicted twice (e.g. old and re-run grid evaluated together): keep the last one
+  dup <- duplicated(regional[, c("region_id", "year")], fromLast = TRUE)
+  if (any(dup)) {
+    warning(sum(dup), " duplicated region-years in regional_cv_", myCrop, ".csv; the last one is used")
+    regional <- regional[!dup, ]
+  }
+
+  # yields in t/ha
+  national$obs <- national$obs_kg_ha / 1000
+  national$sim <- national$sim_kg_ha / 1000
+  regional$obs <- regional$obs_kg_ha / 1000
+  regional$sim <- regional$sim_kg_ha / 1000
+
+  # number of observed years per region in the calibration period
+  obsFile <- read.csv(paste0("calibration_", myCrop, "_de.csv"), check.names = FALSE)
+  yearCols <- names(obsFile)[suppressWarnings(as.numeric(names(obsFile))) >= firstYear]
+  yearCols <- yearCols[!is.na(yearCols)]
+  noOfObs <- data.frame(region_id = obsFile$region_id,
+                        no_of_obs = rowSums(obsFile[, yearCols] >= 0))
+
+  # district polygons (AGS) linked to the region ids via the weights file
+  weights$AGS <- sprintf("%05d", as.integer(weights$NUTS_NAME))
+  counties <- merge(countyShapes, weights[, c("AGS", "region_id", "NUTS_ID")], by = "AGS", all.x = TRUE)
+
+  # observed, simulated and difference per region for the given years (same region-years for both)
+  yield_panels <- function(years, label) {
+    sel <- regional[regional$year %in% years, ]
+    agg <- aggregate(cbind(obs, sim) ~ region_id, data = sel, FUN = mean)
+    m <- match(counties$region_id, agg$region_id)
+    list(
+      list(values = agg$obs[m], title = paste("Observed", label), zlim = cfg$yieldLimits,
+           palette = yieldPalette, breaks = cfg$yieldBreaks, legend = "Yield (t/ha)"),
+      list(values = agg$sim[m], title = paste("Simulated", label), zlim = cfg$yieldLimits,
+           palette = yieldPalette, breaks = cfg$yieldBreaks, legend = "Yield (t/ha)"),
+      list(values = agg$sim[m] - agg$obs[m], title = "Simulated - observed", zlim = cfg$diffLimits,
+           palette = diffPalette, breaks = cfg$diffBreaks, legend = "Difference (t/ha)")
+    )
+  }
+
+
+  #### 1 Scatter plot (districts) ####
+
+  p <- scatter_plot(regional, paste(myCropName, "- district yields"),
+                    pointColor = "#366C62", pointAlpha = 0.15, pointSize = 1.5)
+  save_plot(p, paste0(myCrop, "_scatter_regional"))
+
+
+  #### 2 National time series ####
+
+  # years without a prediction (e.g. a missing fold) as NA, so the lines show a gap instead of bridging it
+  allYears <- seq(min(national$year), max(national$year))
+  m <- match(allYears, national$year)
+  lineData <- rbind(data.frame(year = allYears, yield = national$obs[m], type = "Observed"),
+                    data.frame(year = allYears, yield = national$sim[m], type = "Simulated"))
+  p <- ggplot(lineData, aes(x = year, y = yield, color = type)) +
+    geom_line(linewidth = 1, na.rm = TRUE) +
+    geom_point(size = 2.5, na.rm = TRUE) +
+    annotate("text", x = Inf, y = Inf, label = stats_label(national$obs, national$sim, r2 = FALSE),
+             hjust = 1.05, vjust = 1.3, size = 5, lineheight = 1.1) +
+    scale_color_manual(values = c("Observed" = "grey70", "Simulated" = "#366C62")) +
+    scale_x_continuous(breaks = seq(1995, 2025, by = 5)) +
+    scale_y_continuous(expand = expansion(mult = c(0.05, 0.2))) +   # headroom for the RMSE/bias label
+    labs(title = paste(myCropName, "- national mean yields"),
+         subtitle = "Simulated: leave-one-year-out cross-validation",
+         x = "", y = "Yield (t/ha)") +
+    presentation_theme +
+    theme(legend.position = "top", legend.justification = "left",
+          legend.background = element_blank())
+  save_plot(p, paste0(myCrop, "_timeseries_national"), width = 10, height = 5.5)
+
+
+  #### 3 Maps: mean over all years ####
+
+  plot_maps(counties, yield_panels(sort(unique(regional$year)), "(mean)"),
+            paste0(myCrop, "_map_mean.png"),
+            paste(myCropName, "- mean yield", firstYear, "-", max(regional$year)))
+
+
+  #### 4 Maps: dry years ####
+
+  for (y in myDryYears) {
+    plot_maps(counties, yield_panels(y, y), paste0(myCrop, "_map_", y, ".png"), paste(myCropName, "-", y))
+  }
+
+
+  #### 5 Maps: FieldConditionModifier and CV RMSE ####
+
+  best <- merge(best, noOfObs, by = "region_id", all.x = TRUE)
+  regionalFcm <- ifelse(!is.na(best$rmse_kg_ha) & best$no_of_obs >= minObsYears, best$FieldConditionModifier, NA)
+  fcm <- regionalFcm[match(counties$region_id, best$region_id)]
+  rmse <- cvSummary$rmse_kg_ha[match(counties$region_id, cvSummary$region_id)] / 1000
+
+  plot_maps(counties, list(
+    list(values = fcm, title = "FieldConditionModifier", zlim = cfg$fcmLimits,
+         palette = brewer.pal(9, "YlGnBu"), breaks = cfg$fcmBreaks, legend = "FieldConditionModifier (-)"),
+    list(values = rmse, title = "Cross-validated RMSE", zlim = cfg$rmseLimits,
+         palette = brewer.pal(9, "YlOrRd"), breaks = cfg$rmseBreaks, legend = "RMSE (t/ha)")
+  ), paste0(myCrop, "_map_fcm_rmse.png"), paste(myCropName, "- regional calibration"))
 }
 
-# yield palette (CSS gradient): light green - yellow - golden yellow - brown
-yieldColours   <- c("#D1EA85", "#FAFF6D", "#FCEB2E", "#B47A40")
-yieldPositions <- c(0, 0.33, 0.66, 1)
-yieldPalette   <- gradient_colors(yieldColours, yieldPositions)
-diffPalette  <- brewer.pal(11, "RdBu")
-yieldLimits  <- c(3, 9)
-yieldBreaks  <- seq(3, 9, 1)
-diffLimits   <- c(-2, 2)
-diffBreaks   <- seq(-2, 2, 1)
 
-# observed, simulated and difference per region for the given years (same region-years for both)
-yield_panels <- function(years, label) {
-  sel <- regional[regional$year %in% years, ]
-  agg <- aggregate(cbind(obs, sim) ~ region_id, data = sel, FUN = mean)
-  m <- match(counties$region_id, agg$region_id)
-  list(
-    list(values = agg$obs[m], title = paste("Observed", label), zlim = yieldLimits,
-         palette = yieldPalette, breaks = yieldBreaks, legend = "Yield (t/ha)"),
-    list(values = agg$sim[m], title = paste("Simulated", label), zlim = yieldLimits,
-         palette = yieldPalette, breaks = yieldBreaks, legend = "Yield (t/ha)"),
-    list(values = agg$sim[m] - agg$obs[m], title = "Simulated - observed", zlim = diffLimits,
-         palette = diffPalette, breaks = diffBreaks, legend = "Difference (t/ha)")
-  )
+#### Generate the figures of all crops ####
+
+for (myCrop in names(crops)) {
+  make_crop_figures(myCrop, crops[[myCrop]])
 }
-
-
-#### 1 Scatter plot (districts) ####
-
-p <- scatter_plot(regional, paste(myCropName, "- district yields"),
-                  pointColor = "#366C62", pointAlpha = 0.15, pointSize = 1.5)
-save_plot(p, paste0(myCrop, "_scatter_regional"))
-
-
-#### 2 National time series ####
-
-lineData <- rbind(data.frame(year = national$year, yield = national$obs, type = "Observed"),
-                  data.frame(year = national$year, yield = national$sim, type = "Simulated"))
-p <- ggplot(lineData, aes(x = year, y = yield, color = type)) +
-  geom_line(linewidth = 1) +
-  geom_point(size = 2.5) +
-  annotate("text", x = Inf, y = Inf, label = stats_label(national$obs, national$sim, r2 = FALSE),
-           hjust = 1.05, vjust = 1.3, size = 5, lineheight = 1.1) +
-  scale_color_manual(values = c("Observed" = "grey70", "Simulated" = "#366C62")) +
-  scale_x_continuous(breaks = seq(1995, 2025, by = 5)) +
-  labs(title = paste(myCropName, "- national mean yields"),
-       subtitle = "Simulated: leave-one-year-out cross-validation",
-       x = "", y = "Yield (t/ha)") +
-  presentation_theme +
-  theme(legend.position = "top", legend.justification = "left",
-        legend.background = element_blank())
-save_plot(p, paste0(myCrop, "_timeseries_national"), width = 10, height = 5.5)
-
-
-#### 3 Maps: mean over all years ####
-
-plot_maps(yield_panels(sort(unique(regional$year)), "(mean)"),
-          paste0(myCrop, "_map_mean.png"),
-          paste(myCropName, "- mean yield", firstYear, "-", max(regional$year)))
-
-
-#### 4 Maps: dry years ####
-
-for (y in myDryYears) {
-  plot_maps(yield_panels(y, y), paste0(myCrop, "_map_", y, ".png"), paste(myCropName, "-", y))
-}
-
-
-#### 5 Maps: FieldConditionModifier and CV RMSE ####
-
-best <- merge(best, noOfObs, by = "region_id", all.x = TRUE)
-regionalFcm <- ifelse(!is.na(best$rmse_kg_ha) & best$no_of_obs >= minObsYears, best$FieldConditionModifier, NA)
-fcm <- regionalFcm[match(counties$region_id, best$region_id)]
-rmse <- cvSummary$rmse_kg_ha[match(counties$region_id, cvSummary$region_id)] / 1000
-
-plot_maps(list(
-  list(values = fcm, title = "FieldConditionModifier", zlim = c(0.74, 1.12),
-       palette = brewer.pal(9, "YlGnBu"), breaks = seq(0.8, 1.1, 0.1), legend = "FieldConditionModifier (-)"),
-  list(values = rmse, title = "Cross-validated RMSE", zlim = c(0, 1.5),
-       palette = brewer.pal(9, "YlOrRd"), breaks = seq(0, 1.5, 0.5), legend = "RMSE (t/ha)")
-), paste0(myCrop, "_map_fcm_rmse.png"), paste(myCropName, "- regional calibration"), width = 11.5)

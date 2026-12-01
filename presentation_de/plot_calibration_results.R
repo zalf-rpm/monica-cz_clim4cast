@@ -156,7 +156,20 @@ plot_maps <- function(panels, file, mainTitle, width = 17, height = 8) {
   dev.off()
 }
 
-yieldPalette <- brewer.pal(9, "YlOrBr")
+# 101 colours of a gradient with colour stops at the given positions (0-1), like
+# scale_fill_gradientn(colours = ..., values = ...) in ggplot2
+gradient_colors <- function(colours, positions, n = 101) {
+  rgbStops <- col2rgb(colours)
+  t <- seq(0, 1, length.out = n)
+  rgb(approx(positions, rgbStops["red", ], t)$y,
+      approx(positions, rgbStops["green", ], t)$y,
+      approx(positions, rgbStops["blue", ], t)$y, maxColorValue = 255)
+}
+
+# yield palette (CSS gradient): light green - yellow - golden yellow - brown
+yieldColours   <- c("#D1EA85", "#FAFF6D", "#FCEB2E", "#B47A40")
+yieldPositions <- c(0, 0.33, 0.66, 1)
+yieldPalette   <- gradient_colors(yieldColours, yieldPositions)
 diffPalette  <- brewer.pal(11, "RdBu")
 yieldLimits  <- c(3, 9)
 yieldBreaks  <- seq(3, 9, 1)

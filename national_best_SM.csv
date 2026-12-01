@@ -1,0 +1,2 @@
+region_id,nuts_id,rmse_kg_ha,no_of_runs,best_run,SpecificLeafArea,CropSpecificMaxRootingDepth,MaxAssimilationRate,FieldConditionModifier,folder
+DE,,1367.8807,214,153,1.4287556,1.6737007,98.638054,0.9388554,/beegfs/rpm/projects/monica/out/palka_22329_2026-30-November_140413/

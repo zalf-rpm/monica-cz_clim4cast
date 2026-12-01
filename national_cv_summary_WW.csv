@@ -1,0 +1,2 @@
+calibration_level,region_id,n,rmse_kg_ha,bias_kg_ha,mean_obs_kg_ha
+national,ALL,30,1441.7800484248392,-186.39115608817798,13440.793712993263

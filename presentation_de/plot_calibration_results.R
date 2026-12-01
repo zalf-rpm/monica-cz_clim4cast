@@ -44,8 +44,8 @@ dir.create(outFolder, recursive = TRUE, showWarnings = FALSE)
 #### Shapes ####
 
 countyShapes <- st_read("data/de/DE_counties_25832.shp", quiet = TRUE)
-states  <- st_geometry(st_read("R_scripts_plots/NUTS250_N1.shp", quiet = TRUE))
-Germany <- st_geometry(st_read("R_scripts_plots/DE_genau.shp", quiet = TRUE))
+states  <- st_geometry(st_read("data/de/NUTS250_N1.shp", quiet = TRUE))
+Germany <- st_geometry(st_read("data/de/DE_genau.shp", quiet = TRUE))
 Germany <- st_transform(Germany, crs = st_crs(states))
 
 

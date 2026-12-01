@@ -161,3 +161,7 @@ cython_debug/
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 .idea/
 presentation_de/figures/
+
+# R session files and figure archives
+.Rhistory
+presentation_de/*.7z

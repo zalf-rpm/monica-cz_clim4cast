@@ -172,7 +172,11 @@ plot_maps <- function(counties, panels, file, mainTitle, height = 8, gapShare = 
 
 #### Figures of one crop ####
 
-make_crop_figures <- function(myCrop, cfg) {
+# figures:   which figures to make ("scatter", "timeseries", "mean", "dry", "fcm"), default all
+# naRegions: region ids shown as NA (grey) in the yield maps (mean and dry years), e.g. for an extra
+#            version without an outlier region; fileSuffix is added to the file names of these maps
+make_crop_figures <- function(myCrop, cfg, figures = c("scatter", "timeseries", "mean", "dry", "fcm"),
+                              naRegions = NULL, fileSuffix = "") {
 
   myCropName <- cfg$name
 
@@ -213,6 +217,7 @@ make_crop_figures <- function(myCrop, cfg) {
     sel <- regional[regional$year %in% years, ]
     agg <- aggregate(cbind(obs, sim) ~ region_id, data = sel, FUN = mean)
     m <- match(counties$region_id, agg$region_id)
+    m[counties$region_id %in% naRegions] <- NA
     list(
       list(values = agg$obs[m], title = paste("Observed", label), zlim = cfg$yieldLimits,
            palette = yieldPalette, breaks = cfg$yieldBreaks, legend = "Yield (t/ha)"),
@@ -226,12 +231,16 @@ make_crop_figures <- function(myCrop, cfg) {
 
   #### 1 Scatter plot (districts) ####
 
-  p <- scatter_plot(regional, paste(myCropName, "- district yields"),
-                    pointColor = "#366C62", pointAlpha = 0.15, pointSize = 1.5)
-  save_plot(p, paste0(myCrop, "_scatter_regional"))
+  if ("scatter" %in% figures) {
+    p <- scatter_plot(regional, paste(myCropName, "- district yields"),
+                      pointColor = "#366C62", pointAlpha = 0.15, pointSize = 1.5)
+    save_plot(p, paste0(myCrop, "_scatter_regional"))
+  }
 
 
   #### 2 National time series ####
+
+  if ("timeseries" %in% figures) {
 
   # years without a prediction (e.g. a missing fold) as NA, so the lines show a gap instead of bridging it
   allYears <- seq(min(national$year), max(national$year))
@@ -253,23 +262,31 @@ make_crop_figures <- function(myCrop, cfg) {
     theme(legend.position = "top", legend.justification = "left",
           legend.background = element_blank())
   save_plot(p, paste0(myCrop, "_timeseries_national"), width = 10, height = 5.5)
+  }
 
 
   #### 3 Maps: mean over all years ####
 
-  plot_maps(counties, yield_panels(sort(unique(regional$year)), "(mean)"),
-            paste0(myCrop, "_map_mean.png"),
-            paste(myCropName, "- mean yield", firstYear, "-", max(regional$year)))
+  if ("mean" %in% figures) {
+    plot_maps(counties, yield_panels(sort(unique(regional$year)), "(mean)"),
+              paste0(myCrop, "_map_mean", fileSuffix, ".png"),
+              paste(myCropName, "- mean yield", firstYear, "-", max(regional$year)))
+  }
 
 
   #### 4 Maps: dry years ####
 
-  for (y in myDryYears) {
-    plot_maps(counties, yield_panels(y, y), paste0(myCrop, "_map_", y, ".png"), paste(myCropName, "-", y))
+  if ("dry" %in% figures) {
+    for (y in myDryYears) {
+      plot_maps(counties, yield_panels(y, y), paste0(myCrop, "_map_", y, fileSuffix, ".png"),
+                paste(myCropName, "-", y))
+    }
   }
 
 
   #### 5 Maps: FieldConditionModifier and CV RMSE ####
+
+  if (!("fcm" %in% figures)) return(invisible(NULL))
 
   best <- merge(best, noOfObs, by = "region_id", all.x = TRUE)
   regionalFcm <- ifelse(!is.na(best$rmse_kg_ha) & best$no_of_obs >= minObsYears, best$FieldConditionModifier, NA)
@@ -290,3 +307,10 @@ make_crop_figures <- function(myCrop, cfg) {
 for (myCrop in names(crops)) {
   make_crop_figures(myCrop, crops[[myCrop]])
 }
+
+
+#### Extra versions (the figures above always include all regions) ####
+
+# SM mean yield map without region 241 (DE717, Groß-Gerau, 10 SM pixels): mean difference -4.6 t/ha, which
+# dominates the difference panel; shown as NA (grey) in all three panels
+make_crop_figures("SM", crops$SM, figures = "mean", naRegions = 241, fileSuffix = "_without_DE717")

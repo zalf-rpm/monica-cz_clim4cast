@@ -98,8 +98,7 @@ python3 collect-calibration-results_de.py /beegfs/rpm/projects/monica/out/palka_
 ```
 National cross-validation (from step 2):
 ```
-python3 evaluate-cv_de.py /beegfs/rpm/projects/monica/out/palka_<id-fold2003>_<date> /beegfs/rpm/projects/monica/out/palka_<id-fold2018>_<date> \
-        --out /beegfs/palka/calibration_test/national_cv_WW.csv --summary /beegfs/palka/calibration_test/national_cv_summary_WW.csv
+python3 evaluate-cv_de.py /beegfs/rpm/projects/monica/out/palka_<id-fold2003>_<date> --out /beegfs/palka/calibration_test/national_cv_WW.csv --summary /beegfs/palka/calibration_test/national_cv_summary_WW.csv
 ```
 Expected: `national: 2 predictions, cross-validated RMSE ... kg/ha, bias ... kg/ha`.
 
@@ -135,11 +134,15 @@ Check:
 
 Best `FieldConditionModifier` per region (fitted on all years):
 ```
-python3 collect-calibration-results_de.py /beegfs/rpm/projects/monica/out/palka_<id-step5>_<date> --obs calibration_WW_de.csv --out /beegfs/palka/calibration_test/regional_best_WW.csv
+python3 collect-calibration-results_de.py /beegfs/rpm/projects/monica/out/palka_<id-step5>_<date> --obs calibration_WW_de.csv --out /beegfs/palka/DE_calibration_WW/regional_best_WW.csv
+
+python3 collect-calibration-results_de.py /beegfs/rpm/projects/monica/out/palka_<id-step5>_<date> --obs calibration_SM_de.csv --out /beegfs/palka/DE_calibration_SM/regional_best_SM.csv
 ```
 Regional cross-validation (all LOYO folds are computed from the grid results, no extra runs):
 ```
-python3 evaluate-cv_de.py /beegfs/rpm/projects/monica/out/palka_<id-step5>_<date> --out /beegfs/palka/calibration_test/regional_cv_WW.csv --summary /beegfs/palka/calibration_test/regional_cv_summary_WW.csv
+python3 evaluate-cv_de.py /beegfs/rpm/projects/monica/out/palka_<id-step5>_<date> --out /beegfs/palka/DE_calibration_WW/regional_cv_WW.csv --summary /beegfs/palka/DE_calibration_WW/regional_cv_summary_WW.csv
+
+python3 evaluate-cv_de.py /beegfs/rpm/projects/monica/out/palka_<id-step5>_<date> --out /beegfs/palka/DE_calibration_SM/regional_cv_SM.csv --summary /beegfs/palka/DE_calibration_SM/regional_cv_summary_SM.csv
 ```
 Expected: `nuts3: ... predictions, cross-validated RMSE ... kg/ha, ...`; the summary has one row per region.
 

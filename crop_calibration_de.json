@@ -268,29 +268,32 @@
 				},
 				{
 					"type": "NDemandFertilization",
-					"date": "0001-03-15",
+					"days": 60,
+					"after": "Sowing",
 					"N-demand": [40.0, "kg"],
 					"depth": [0.3, "m"],
 					"partition": ["include-from-file", "mineral-fertilisers/AN.json"]
 				},
 				{
 					"type": "NDemandFertilization",
-					"date": "0001-04-15",
+					"days": 120,
+					"after": "Sowing",
 					"N-demand": [80.0, "kg"],
-					"depth": [0.3, "m"],
+					"depth": [0.9, "m"],
 					"partition": ["include-from-file", "mineral-fertilisers/AN.json"]
 				},
 				{
 					"type": "NDemandFertilization",
-					"date": "0001-05-15",
+					"days": 150,
+					"after": "Sowing",
 					"N-demand": [40.0, "kg"],
-					"depth": [0.3, "m"],
+					"depth": [0.9, "m"],
 					"partition": ["include-from-file", "mineral-fertilisers/AN.json"]
 				},
-				{ 
-					"type": "AutomaticHarvest", 
+				{
+					"type": "AutomaticHarvest",
 					"latest-date": "0001-09-05",
-					"min-%-asw": 10, 
+					"min-%-asw": 0,
 					"max-%-asw": 99.0,
 					"max-3d-precip-sum": 2,
 					"max-curr-day-precip": 0.1,

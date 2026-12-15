@@ -14,7 +14,7 @@
 # Copyright (C: Leibniz Centre for Agricultural Landscape Research (ZALF)
 
 from collections import defaultdict
-from datetime import datetime
+from datetime import date, datetime, timedelta
 import capnp
 import json
 import numpy as np
@@ -84,19 +84,23 @@ PATHS = {
 }
 
 #DATA_SOIL_DB = "cz/cz-soil_500_woesten.sqlite"
-DATA_SOIL_DB = "/beegfs/common/data/soil/buek200.sqlite"
+#DATA_SOIL_DB = "/beegfs/common/data/soil/buek200.sqlite"
 # DATA_SOIL_DB = "cz/cz-soil_500_woesten.sqlite"
 # SOIL_DB_URL = "https://github.com/zalf-rpm/monica-cz_clim4cast/raw/refs/heads/main/data/cz/cz-soil_500_woesten.sqlite"
+# BUEK200 filtered by arable land, as in the production runs (modoklim run-producer_pik.py):
+# the grid contains only cells with arable land, the database selects the arable profile of each polygon
+DATA_SOIL_DB = "de/buek200-arable.sqlite"
 DATA_GRID_HEIGHT = "de/dem_1000_25832_etrs89-utm32n.asc"
 DATA_GRID_SLOPE = "de/slope_1000_25832_etrs89-utm32n.asc"
-DATA_GRID_SOIL = "de/buek200_1000_25832_etrs89-utm32n.asc"
+#DATA_GRID_SOIL = "de/buek200_1000_25832_etrs89-utm32n.asc"
+DATA_GRID_SOIL = "de/buek200-arable_1000_25832_etrs89-utm32n.asc"
 DATA_GRID_CROPS = "de/de-crop-{crop}_1000_25832_etrs89-utm32n.asc"  # {crop} is set from the setup's crop-id
 TEMPLATE_PATH_LATLON = "de/de-latlon-to-rowcol.json"
 
 # Additional data for masking the regions
 NUTS3_REGIONS = "data/de/DE_counties_25832.shp"
 
-#TEMPLATE_PATH_HARVEST = "{path_to_data_dir}/projects/monica-germany/ILR_SEED_HARVEST_doys_{crop_id}.csv"
+TEMPLATE_PATH_HARVEST = "{path_to_data_dir}/projects/monica-germany/ILR_SEED_HARVEST_doys_{crop_id}.csv"
 
 gdf = gpd.read_file(NUTS3_REGIONS)
 
@@ -147,8 +151,8 @@ def run_producer(server={"server": None, "port": None}):
      # select paths
     paths = PATHS[config["mode"]]
 
-    # soil_db_path = paths["path-to-data-dir"] + DATA_SOIL_DB
-    soil_db_path = DATA_SOIL_DB
+    soil_db_path = paths["path-to-data-dir"] + DATA_SOIL_DB
+    #soil_db_path = DATA_SOIL_DB
     # subprocess.run(["wget", "-O", soil_db_path, SOIL_DB_URL], check=True)
     #print("Downloaded soil db successfully.")
 
@@ -176,8 +180,8 @@ def run_producer(server={"server": None, "port": None}):
     utm32_crs = CRS.from_epsg(25832)
     # transformers[wgs84] = Transformer.from_crs(wgs84_crs, gk5_crs, always_xy=True)
 
-    #ilr_seed_harvest_data = defaultdict(
-    #    lambda: {"interpolate": None, "data": defaultdict(dict), "is-winter-crop": None})
+    ilr_seed_harvest_data = defaultdict(
+        lambda: {"interpolate": None, "data": defaultdict(dict), "is-winter-crop": None})
 
     # Load grids
     ## note numpy is able to load from a compressed file, ending with .gz or .bz2
@@ -278,6 +282,21 @@ def run_producer(server={"server": None, "port": None}):
     else:
         setup_id = run_setups[0]
 
+    # read seed/harvest dates of the setup's crop once (as in modoklim run-producer_pik.py);
+    # if there is no ILR file for the crop, the dates of crop.json are used
+    crop_id_short = setups[setup_id]["crop-id"].split('_')[0]
+    path_harvest = TEMPLATE_PATH_HARVEST.format(path_to_data_dir=paths["path-to-data-dir"], crop_id=crop_id_short)
+    try:
+        Mrunlib.create_seed_harvest_geoGrid_interpolator_and_read_data(path_harvest, wgs84_crs, utm32_crs,
+                                                                       ilr_seed_harvest_data)
+        with open(path_to_out_file, "a") as _:
+            _.write(f"{datetime.now()} created seed harvest interpolator and read data: {path_harvest}\n")
+    except IOError:
+        with open(path_to_out_file, "a") as _:
+            _.write(f"{datetime.now()} WARNING: couldn't read file: {path_harvest}, "
+                    f"using sowing/harvest dates of crop.json\n")
+    ilr_interpolate = ilr_seed_harvest_data[crop_id_short]["interpolate"]
+
     # Collect all cells to simulate ONCE. Everything per cell that does not depend on the calibrated
     # parameters (climate cell, soil profile, elevation, slope, latitude, region) is computed here instead
     # of in every calibration iteration, which previously took ~50 s per iteration for the grid loop alone.
@@ -322,6 +341,11 @@ def run_producer(server={"server": None, "port": None}):
             slr, slh = soil_crs_to_x_transformers[slope_crs].transform(sr, sh)
             clat, _ = cdict[(crow, ccol)]
 
+            # closest ILR station of the soil cell (seed/harvest dates)
+            seed_harvest_cs = ilr_interpolate(sr, sh) if ilr_interpolate else None
+            if isinstance(seed_harvest_cs, np.ndarray):
+                seed_harvest_cs = seed_harvest_cs.item() if seed_harvest_cs.size == 1 else tuple(seed_harvest_cs)
+
             nuts3_region_id_to_cells[nuts3_region_id].append({
                 "srow": srow, "scol": scol, "crow": crow, "ccol": ccol,
                 "soil_id": soil_id, "soil_profile": soil_profile,
@@ -329,6 +353,7 @@ def run_producer(server={"server": None, "port": None}):
                 "height_nn": float(dem_interpolate(demr, demh)),
                 "slope": slope_interpolate(slr, slh) / 100.0,
                 "latitude": clat,
+                "seed_harvest_cs": seed_harvest_cs,
             })
     with open(path_to_out_file, "a") as _:
         _.write(f"{datetime.now()} collected {sum(map(len, nuts3_region_id_to_cells.values()))} cells "
@@ -393,22 +418,7 @@ def run_producer(server={"server": None, "port": None}):
                     #soil_grid[mask == False] = -8888
                     #soil_grid[soil_grid_copy == -9999] = -9999
 
-                # add crop id from setup file
-                #try:
-                #    # read seed/harvest dates for each crop_id
-                #    path_harvest = TEMPLATE_PATH_HARVEST.format(path_to_data_dir=paths["path-to-data-dir"],
-                #                                                crop_id=crop_id_short)
-                #    print("created seed harvest gk5 interpolator and read data: ", path_harvest)
-                #    Mrunlib.create_seed_harvest_geoGrid_interpolator_and_read_data(path_harvest, wgs84_crs, utm32_crs,
-                #                                                                          ilr_seed_harvest_data)
-                #except IOError:
-                #    path_harvest = TEMPLATE_PATH_HARVEST.format(path_to_data_dir=paths["path-to-data-dir"],
-                #                                                crop_id=crop_id_short)
-                #    print("Couldn't read file:", path_harvest)
-                #    continue
-
-                #with open(path_to_out_file, "a") as _:
-                #    _.write(f"{datetime.now()} crop added producer\n") 
+                # seed/harvest dates of the crop are read once before the cells are collected (see above)
 
                 # read template sim.json
                 with open(setup.get("sim.json", config["sim.json"])) as _:
@@ -527,105 +537,91 @@ def run_producer(server={"server": None, "port": None}):
                     if setup["latitude"]:
                         env_template["params"]["siteParameters"]["Latitude"] = cell["latitude"]
 
-                    #worksteps = env_template["cropRotation"][0]["worksteps"]
-                    #sowing_ws = next(filter(lambda ws: ws["type"][-6:] == "Sowing", worksteps))
-                    #harvest_ws = next(filter(lambda ws: ws["type"][-7:] == "Harvest", worksteps))
+                    worksteps = env_template["cropRotation"][0]["worksteps"]
+                    sowing_ws = next(filter(lambda ws: ws["type"][-6:] == "Sowing", worksteps))
+                    harvest_ws = next(filter(lambda ws: ws["type"][-7:] == "Harvest", worksteps))
 
-                    #ilr_interpolate = ilr_seed_harvest_data[crop_id_short]["interpolate"]
-                    #seed_harvest_cs = ilr_interpolate(sr, sh) if ilr_interpolate else None
+                    # closest ILR station of the cell, determined once when the cells were collected
+                    seed_harvest_cs = cell["seed_harvest_cs"]
 
-                    # set external seed/harvest dates
-                    
-                    # if seed_harvest_cs:
-                    #     seed_harvest_data = ilr_seed_harvest_data[crop_id_short]["data"][seed_harvest_cs]
-                    #     if seed_harvest_data:
-                    #         is_winter_crop = ilr_seed_harvest_data[crop_id_short]["is-winter-crop"]
-                    #
-                    #         if setup[
-                    #             "sowing-date"] == "fixed":  # fixed indicates that regionally fixed sowing dates will be used
-                    #             sowing_date = seed_harvest_data["sowing-date"]
-                    #         elif setup[
-                    #             "sowing-date"] == "auto":  # auto indicates that automatic sowng dates will be used that vary between regions
-                    #             sowing_date = seed_harvest_data["latest-sowing-date"]
-                    #         elif setup[
-                    #             "sowing-date"] == "fixed1":  # fixed1 indicates that a fixed sowing date will be used that is the same for entire germany
-                    #             sowing_date = sowing_ws["date"]
-                    #
-                    #         sds = [int(x) for x in sowing_date.split("-")]
-                    #         sd = date(2001, sds[1], sds[2])
-                    #         sdoy = sd.timetuple().tm_yday
-                    #
-                    #         if setup[
-                    #             "harvest-date"] == "fixed":  # fixed indicates that regionally fixed harvest dates will be used
-                    #             harvest_date = seed_harvest_data["harvest-date"]
-                    #         elif setup[
-                    #             "harvest-date"] == "auto":  # auto indicates that automatic harvest dates will be used that vary between regions
-                    #             harvest_date = seed_harvest_data["latest-harvest-date"]
-                    #         elif setup[
-                    #             "harvest-date"] == "auto1":  # fixed1 indicates that a fixed harvest date will be used that is the same for entire germany
-                    #             harvest_date = harvest_ws["latest-date"]
-                    #
-                    #         hds = [int(x) for x in harvest_date.split("-")]
-                    #         hd = date(2001, hds[1], hds[2])
-                    #         hdoy = hd.timetuple().tm_yday
-                    #
-                    #         esds = [int(x) for x in seed_harvest_data["earliest-sowing-date"].split("-")]
-                    #         esd = date(2001, esds[1], esds[2])
-                    #
-                    #         # sowing after harvest should probably never occur in both fixed setup!
-                    #         if setup["sowing-date"] == "fixed" and setup["harvest-date"] == "fixed":
-                    #             # calc_harvest_date = date(2000, 12, 31) + timedelta(days=min(hdoy, sdoy-1))
-                    #             if is_winter_crop:
-                    #                 calc_harvest_date = date(2000, 12, 31) + timedelta(days=min(hdoy, sdoy - 1))
-                    #             else:
-                    #                 calc_harvest_date = date(2000, 12, 31) + timedelta(days=hdoy)
-                    #             sowing_ws["date"] = seed_harvest_data["sowing-date"]
-                    #             harvest_ws["date"] = "{:04d}-{:02d}-{:02d}".format(hds[0], calc_harvest_date.month,
-                    #                                                                calc_harvest_date.day)
-                    #         elif setup["sowing-date"] == "fixed" and setup["harvest-date"] == "auto":
-                    #             if is_winter_crop:
-                    #                 calc_harvest_date = date(2000, 12, 31) + timedelta(days=min(hdoy, sdoy - 1))
-                    #             else:
-                    #                 calc_harvest_date = date(2000, 12, 31) + timedelta(days=hdoy)
-                    #             sowing_ws["date"] = seed_harvest_data["sowing-date"]
-                    #             harvest_ws["latest-date"] = "{:04d}-{:02d}-{:02d}".format(hds[0], calc_harvest_date.month,
-                    #                                                                       calc_harvest_date.day)
-                    #         elif setup["sowing-date"] == "fixed" and setup["harvest-date"] == "auto1":
-                    #             if is_winter_crop:
-                    #                 calc_harvest_date = date(2000, 12, 31) + timedelta(days=min(hdoy, sdoy - 1))
-                    #             else:
-                    #                 calc_harvest_date = date(2000, 12, 31) + timedelta(days=hdoy)
-                    #             sowing_ws["date"] = seed_harvest_data["sowing-date"]
-                    #             harvest_ws["latest-date"] = "{:04d}-{:02d}-{:02d}".format(hds[0], hds[1], hds[2])
-                    #
-                    #         elif setup["sowing-date"] == "auto" and setup["harvest-date"] == "fixed":
-                    #             sowing_ws["earliest-date"] = seed_harvest_data["earliest-sowing-date"] if esd > date(
-                    #                 esd.year, 6, 20) else "{:04d}-{:02d}-{:02d}".format(sds[0], 6, 20)
-                    #             calc_sowing_date = date(2000, 12, 31) + timedelta(days=max(hdoy + 1, sdoy))
-                    #             sowing_ws["latest-date"] = "{:04d}-{:02d}-{:02d}".format(sds[0], calc_sowing_date.month,
-                    #                                                                      calc_sowing_date.day)
-                    #             harvest_ws["date"] = seed_harvest_data["harvest-date"]
-                    #
-                    #         elif setup["sowing-date"] == "auto" and setup["harvest-date"] == "auto":
-                    #             sowing_ws["earliest-date"] = seed_harvest_data["earliest-sowing-date"] if esd > date(
-                    #                 esd.year, 6, 20) else "{:04d}-{:02d}-{:02d}".format(sds[0], 6, 20)
-                    #             if is_winter_crop:
-                    #                 calc_harvest_date = date(2000, 12, 31) + timedelta(days=min(hdoy, sdoy - 1))
-                    #             else:
-                    #                 calc_harvest_date = date(2000, 12, 31) + timedelta(days=hdoy)
-                    #             sowing_ws["latest-date"] = seed_harvest_data["latest-sowing-date"]
-                    #             harvest_ws["latest-date"] = "{:04d}-{:02d}-{:02d}".format(hds[0], calc_harvest_date.month,
-                    #                                                                       calc_harvest_date.day)
-                    #         elif setup["sowing-date"] == "fixed1" and setup["harvest-date"] == "fixed":
-                    #             # calc_harvest_date = date(2000, 12, 31) + timedelta(days=min(hdoy, sdoy-1))
-                    #             if is_winter_crop:
-                    #                 calc_harvest_date = date(2000, 12, 31) + timedelta(days=min(hdoy, sdoy - 1))
-                    #             else:
-                    #                 calc_harvest_date = date(2000, 12, 31) + timedelta(days=hdoy)
-                    #             sowing_ws["date"] = sowing_date
-                    #             # print(seed_harvest_data["sowing-date"])
-                    #             harvest_ws["date"] = "{:04d}-{:02d}-{:02d}".format(hds[0], calc_harvest_date.month,
-                    #                                                                calc_harvest_date.day)
+                    # set external seed/harvest dates (same logic as in modoklim run-producer_pik.py)
+                    if seed_harvest_cs:
+                        seed_harvest_data = ilr_seed_harvest_data[crop_id_short]["data"][seed_harvest_cs]
+                        if seed_harvest_data:
+                            is_winter_crop = ilr_seed_harvest_data[crop_id_short]["is-winter-crop"]
+
+                            if setup["sowing-date"] == "fixed":  # fixed indicates that regionally fixed sowing dates will be used
+                                sowing_date = seed_harvest_data["sowing-date"]
+                            elif setup["sowing-date"] == "auto":  # auto indicates that automatic sowng dates will be used that vary between regions
+                                sowing_date = seed_harvest_data["latest-sowing-date"]
+                            elif setup["sowing-date"] == "fixed1":  # fixed1 indicates that a fixed sowing date will be used that is the same for entire germany
+                                sowing_date = sowing_ws["date"]
+
+                            sds = [int(x) for x in sowing_date.split("-")]
+                            sd = date(2001, sds[1], sds[2])
+                            sdoy = sd.timetuple().tm_yday
+
+                            if setup["harvest-date"] == "fixed":  # fixed indicates that regionally fixed harvest dates will be used
+                                harvest_date = seed_harvest_data["harvest-date"]
+                            elif setup["harvest-date"] == "auto":  # auto indicates that automatic harvest dates will be used that vary between regions
+                                harvest_date = seed_harvest_data["latest-harvest-date"]
+                            elif setup["harvest-date"] == "auto1":  # fixed1 indicates that a fixed harvest date will be used that is the same for entire germany
+                                harvest_date = harvest_ws["latest-date"]
+
+                            hds = [int(x) for x in harvest_date.split("-")]
+                            hd = date(2001, hds[1], hds[2])
+                            hdoy = hd.timetuple().tm_yday
+
+                            esds = [int(x) for x in seed_harvest_data["earliest-sowing-date"].split("-")]
+                            esd = date(2001, esds[1], esds[2])
+
+                            # sowing after harvest should probably never occur in both fixed setup!
+                            if setup["sowing-date"] == "fixed" and setup["harvest-date"] == "fixed":
+                                if is_winter_crop:
+                                    calc_harvest_date = date(2000, 12, 31) + timedelta(days=min(hdoy, sdoy-1))
+                                else:
+                                    calc_harvest_date = date(2000, 12, 31) + timedelta(days=hdoy)
+                                sowing_ws["date"] = seed_harvest_data["sowing-date"]
+                                harvest_ws["date"] = "{:04d}-{:02d}-{:02d}".format(hds[0], calc_harvest_date.month, calc_harvest_date.day)
+
+                            elif setup["sowing-date"] == "fixed" and setup["harvest-date"] == "auto":
+                                if is_winter_crop:
+                                    calc_harvest_date = date(2000, 12, 31) + timedelta(days=min(hdoy, sdoy-1))
+                                else:
+                                    calc_harvest_date = date(2000, 12, 31) + timedelta(days=hdoy)
+                                sowing_ws["date"] = seed_harvest_data["sowing-date"]
+                                harvest_ws["latest-date"] = "{:04d}-{:02d}-{:02d}".format(hds[0], calc_harvest_date.month, calc_harvest_date.day)
+
+                            elif setup["sowing-date"] == "fixed" and setup["harvest-date"] == "auto1":
+                                if is_winter_crop:
+                                    calc_harvest_date = date(2000, 12, 31) + timedelta(days=min(hdoy, sdoy - 1))
+                                else:
+                                    calc_harvest_date = date(2000, 12, 31) + timedelta(days=hdoy)
+                                sowing_ws["date"] = seed_harvest_data["sowing-date"]
+                                harvest_ws["latest-date"] = "{:04d}-{:02d}-{:02d}".format(hds[0], hds[1], hds[2])
+
+                            elif setup["sowing-date"] == "auto" and setup["harvest-date"] == "fixed":
+                                sowing_ws["earliest-date"] = seed_harvest_data["earliest-sowing-date"] if esd > date(esd.year, 6, 20) else "{:04d}-{:02d}-{:02d}".format(sds[0], 6, 20)
+                                calc_sowing_date = date(2000, 12, 31) + timedelta(days=max(hdoy+1, sdoy))
+                                sowing_ws["latest-date"] = "{:04d}-{:02d}-{:02d}".format(sds[0], calc_sowing_date.month, calc_sowing_date.day)
+                                harvest_ws["date"] = seed_harvest_data["harvest-date"]
+
+                            elif setup["sowing-date"] == "auto" and setup["harvest-date"] == "auto":
+                                sowing_ws["earliest-date"] = seed_harvest_data["earliest-sowing-date"] if esd > date(esd.year, 6, 20) else "{:04d}-{:02d}-{:02d}".format(sds[0], 6, 20)
+                                if is_winter_crop:
+                                    calc_harvest_date = date(2000, 12, 31) + timedelta(days=min(hdoy, sdoy-1))
+                                else:
+                                    calc_harvest_date = date(2000, 12, 31) + timedelta(days=hdoy)
+                                sowing_ws["latest-date"] = seed_harvest_data["latest-sowing-date"]
+                                harvest_ws["latest-date"] = "{:04d}-{:02d}-{:02d}".format(hds[0], calc_harvest_date.month, calc_harvest_date.day)
+
+                            elif setup["sowing-date"] == "fixed1" and setup["harvest-date"] == "fixed":
+                                if is_winter_crop:
+                                    calc_harvest_date = date(2000, 12, 31) + timedelta(days=min(hdoy, sdoy-1))
+                                else:
+                                    calc_harvest_date = date(2000, 12, 31) + timedelta(days=hdoy)
+                                sowing_ws["date"] = sowing_date
+                                harvest_ws["date"] = "{:04d}-{:02d}-{:02d}".format(hds[0], calc_harvest_date.month, calc_harvest_date.day)
                     # check if current grid cell is used for agriculture
                     #if setup["landcover"]:
                     #    if landuse_crs not in tcoords:

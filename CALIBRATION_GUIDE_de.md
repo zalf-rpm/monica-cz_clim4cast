@@ -109,7 +109,7 @@ Take the best parameters from step 3 (or from `DE_best.out`) and enter them for 
 
 | Parameter | Where in `crop_calibration_de.json` | How |
 |---|---|---|
-| `SpecificLeafArea` | `cultivar` → `SpecificLeafArea` (6 values) | **multiply** all 6 values by the calibrated factor |
+| `SpecificLeafArea` | `cultivar` → `SpecificLeafArea` (one value per stage: 6 for WW, 7 for SM) | **multiply** all values by the calibrated factor (the values that were in the file during the national run) |
 | `MaxAssimilationRate` | `cultivar` → `MaxAssimilationRate` | replace the value |
 | `CropSpecificMaxRootingDepth` | `cultivar` → `CropSpecificMaxRootingDepth` | replace the value |
 | `FieldConditionModifier` | `species` → `FieldConditionModifier` | replace the value (it is re-calibrated per region in step 3) |

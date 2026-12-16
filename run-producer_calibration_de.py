@@ -456,12 +456,9 @@ def run_producer(server={"server": None, "port": None}):
                                 ps["cultivar"][pname][2] = pval
                                 ps["cultivar"][pname][3] = pval
                             elif pname == "SpecificLeafArea":
-                                ps["cultivar"][pname][0] *= pval
-                                ps["cultivar"][pname][1] *= pval
-                                ps["cultivar"][pname][2] *= pval
-                                ps["cultivar"][pname][3] *= pval
-                                ps["cultivar"][pname][4] *= pval
-                                ps["cultivar"][pname][5] *= pval
+                                # scale the values of all stages (6 for WW, 7 for SM)
+                                for i in range(len(ps["cultivar"][pname])):
+                                    ps["cultivar"][pname][i] *= pval
                             elif pname == "BaseDaylength":
                                 ps["cultivar"][pname][2] = pval
                                 ps["cultivar"][pname][3] = pval

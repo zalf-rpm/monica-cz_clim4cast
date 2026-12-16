@@ -113,6 +113,12 @@ Take the best parameters from step 3 (or from `DE_best.out`) and enter them for 
 | `MaxAssimilationRate` | `cultivar` → `MaxAssimilationRate` | replace the value |
 | `CropSpecificMaxRootingDepth` | `cultivar` → `CropSpecificMaxRootingDepth` | replace the value |
 | `FieldConditionModifier` | `species` → `FieldConditionModifier` | replace the value (it is re-calibrated per region in step 3) |
+| `CriticalTemperatureHeatStress` (RA only) | `cultivar` → `CriticalTemperatureHeatStress` | replace the value |
+| `BeginSensitivePhaseHeatStress` (RA only) | `cultivar` → `BeginSensitivePhaseHeatStress` | replace the value |
+
+A parameter can only be calibrated if it is written explicitly in the crop's `species` or `cultivar` section of
+`crop_calibration_de.json` (values that only come via `include-from-file` are not found; the producer writes a
+WARNING to its log and leaves them unchanged).
 
 For the test, commit with a clear message (e.g. `TEST: national WW parameters`) so it can be reverted
 afterwards with `git revert <commit>`. Push.
@@ -176,6 +182,13 @@ Revert the test parameters in `crop_calibration_de.json` (`git revert <commit of
   The national value is used for regions without a valid run, with fewer than `--min-obs` (default 2) observed
   years, or without crop pixels.
 - All jobs of one crop must use the same `no_of_region_batches`.
+- Winter rapeseed (RA, `run-setups=[5]`): the national step also calibrates the heat stress
+  (`calibratethese_RA.csv`): `CriticalTemperatureHeatStress` 25-35 °C and `BeginSensitivePhaseHeatStress`
+  500-900 °C d (temperature sum since sowing; stem elongation to flowering of the RA cultivar).
+  `EndSensitivePhaseHeatStress` is fixed at 1400 °C d. MONICA weights the heat stress with a fixed flowering curve
+  that is complete ~13 days after Begin, so only Begin sets the timing. An End within those days would reduce
+  the yield even without heat, so End is not calibrated. Sowing and harvest dates come from
+  `ILR_SEED_HARVEST_doys_RA.csv` (modoklim `WRa` file).
 - Run the regional step only after the national parameters of all years are in `crop_calibration_de.json`.
 
 ---

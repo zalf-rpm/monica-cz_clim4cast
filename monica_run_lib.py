@@ -126,6 +126,7 @@ def create_seed_harvest_geoGrid_interpolator_and_read_data(path_to_csv_file, wor
         "SW": False,
         "WR": True,
         "WRa": True,
+        "RA": True,
         "WB": True,
         "SM": False,
         "GM": False,

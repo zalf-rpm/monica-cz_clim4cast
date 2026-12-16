@@ -102,6 +102,9 @@
 				},
 				"cultivar": {
 					"=": ["include-from-file", "crops/cultivars/winter-rape_dwd_pheno.json"],
+					"CriticalTemperatureHeatStress": 31,
+					"BeginSensitivePhaseHeatStress": 730,
+					"EndSensitivePhaseHeatStress": 1400,
 					"CropSpecificMaxRootingDepth": 1.3,
 					"MaxAssimilationRate": 30,
 					"SpecificLeafArea": [

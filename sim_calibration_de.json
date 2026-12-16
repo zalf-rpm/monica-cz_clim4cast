@@ -45,7 +45,7 @@
 	"NumberOfLayers": 20,
 	"LayerThickness": [0.1, "m"],
 
-	"UseSecondaryYields": false,
+	"UseSecondaryYields": true,
 	"NitrogenResponseOn": true,
 	"WaterDeficitResponseOn": true,
 	"EmergenceMoistureControlOn": false,

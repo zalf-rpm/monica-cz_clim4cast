@@ -5,20 +5,20 @@
 			"cropParams": {
 				"species": {
   					"=": ["include-from-file", "crops/species/old/wheat.json"],
-					"FieldConditionModifier": 1
+					"FieldConditionModifier": 0.89
 
   				},
 				"cultivar": {
   					"=": ["include-from-file", "crops/cultivars/winter-wheat_modoklim_pheno.json"],
-					  "CropSpecificMaxRootingDepth": 1.01,
-					  "MaxAssimilationRate": 32,
+					  "CropSpecificMaxRootingDepth": 1.89,
+					  "MaxAssimilationRate": 38,
 					  "SpecificLeafArea": [
-						0.0014,
-						0.0015,
-						0.0013,
-						0.0013,
 						0.0012,
-						0.0012
+						0.0013,
+						0.0011,
+						0.0011,
+						0.0010,
+						0.0010
 					  ]
 				}
 			},
@@ -124,20 +124,20 @@
 			"cropParams": {
 				"species": {
 					"=": ["include-from-file", "crops/species/old/maize.json"],
-					"FieldConditionModifier": 0.95
+					"FieldConditionModifier": 0.84
 				},
 				"cultivar": {
 					"=": ["include-from-file", "crops/cultivars/silage-maize_modoklim_pheno.json"],
-					"CropSpecificMaxRootingDepth": 1.0,
-					"MaxAssimilationRate": 99,
+					"CropSpecificMaxRootingDepth": 1.88,
+					"MaxAssimilationRate": 93,
 					"SpecificLeafArea": [
-						0.005,
-						0.0022,
-						0.0017,
-						0.0019,
-						0.0018,
-						0.0018,
-						0.0018
+						0.007,
+						0.0031,
+						0.0026,
+						0.0026,
+						0.0025,
+						0.0025,
+						0.0025
 					]
 				}
 			},
